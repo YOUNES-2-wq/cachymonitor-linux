@@ -14,7 +14,7 @@ optdepends=('mangohud: in-game stats (FPS, 1% low, frametime)'
             'yay: in-app updates (or paru)'
             'polkit: password prompt for in-app updates')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('d8e06b792346b65756a0c78c99288a00adfe25a282b3e8c0506c55a496741dad')
+sha256sums=('7b1bb720065337cc232f2a2a1544c45606014a737aaf529b12c5f087c9ebc353')
 
 package() {
     cd "$srcdir/$pkgname-linux-$pkgver"
