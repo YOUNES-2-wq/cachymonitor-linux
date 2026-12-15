@@ -23,6 +23,7 @@
       <li>CPU, GPU, RAM and VRAM gauges with temperatures and trend graphs</li>
       <li>FPS, 1% low, 0.1% low and frametime, with a CPU/GPU bottleneck indicator</li>
       <li>Controller card: model, wired or Bluetooth connection and battery level</li>
+      <li>Optional cards: each disk (space, read/write speed, temperature), network speed and per-core CPU load</li>
       <li>Light and dark themes, English and French interface</li>
     </ul>
     <p>
@@ -69,6 +70,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.7.0" date="2026-12-15"/>
     <release version="1.6.1" date="2026-11-25"/>
     <release version="1.6.0" date="2026-11-24"/>
     <release version="1.5.6" date="2026-11-22"/>

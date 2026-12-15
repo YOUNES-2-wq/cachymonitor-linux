@@ -47,15 +47,16 @@ from PySide6.QtWidgets import QApplication, QWidget, QLabel, QFrame, QVBoxLayout
 from cachymon.config import DEFAULT_FPS_TARGET, DEFAULT_INTERVAL_MS, _as_bool, app_settings, asset_dir  # noqa: E402
 from cachymon.i18n import DEFAULT_LANG, LANG_LABELS, LANG_MODES, set_language, tr  # noqa: E402
 from cachymon.sampler import Sampler  # noqa: E402
+from cachymon.disks import list_disks  # noqa: E402
 from cachymon.update_bar import UpdateBar  # noqa: E402
 from cachymon.sensors import read_cpu_name, read_ram_name  # noqa: E402
 from cachymon.theme import (CLAUDE_ACCENTS, DEFAULT_ACCENT, DEFAULT_GLASS_LEVEL, DEFAULT_THEME, THEME_LABELS,  # noqa: E402
                             THEME_MODES, claude_orb, col, glass_level, is_glass, resolve_theme,
                             set_claude_accent, set_glass_level, set_palette, temp_role)
-from cachymon.widgets import ControllerPanel, GamePanel, GaugeCard  # noqa: E402
+from cachymon.widgets import ControllerPanel, CoresPanel, GamePanel, GaugeCard, NetworkPanel  # noqa: E402
 
 
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.7.0"
 APP_AUTHOR = "YOUNES-2-wq"
 APP_URL = "https://github.com/YOUNES-2-wq/cachymonitor-linux"
 
@@ -91,6 +92,15 @@ class DropDownComboBox(QComboBox):
 # ----------------------------------------------------------------------------- #
 #  Fenêtre principale
 # ----------------------------------------------------------------------------- #
+
+# Cases « Cartes » : clé de réglage, libellé (traduit).
+CARD_LABELS = (("cpu", "CPU"), ("gpu", "GPU"), ("ram", "RAM"), ("vram", "VRAM"),
+               ("cores", "CPU cores"), ("network", "Network"),
+               ("controllers", "Controllers"), ("game", "Game"))
+# Ajoutées en 1.7 : décochées par défaut, la fenêtre d'un utilisateur ne change
+# pas à la mise à jour ; il les active dans Options > Cartes.
+OFF_BY_DEFAULT = ("cores", "network")
+
 
 class MainWindow(QWidget):
     def __init__(self):
@@ -140,6 +150,9 @@ class MainWindow(QWidget):
 
         # Le panneau existe avant qu'on branche le signal : _toggle_options
         # planterait s'il se déclenchait sur un self.options pas encore créé.
+        # shortcut: disques détectés au démarrage seulement ; un disque branché
+        # ensuite apparaît au prochain lancement (à rendre dynamique si demandé).
+        self.disk_list = list_disks()
         self._build_options()
         root.addWidget(self.options)
         self.opt_button.toggled.connect(self._toggle_options)
@@ -159,6 +172,13 @@ class MainWindow(QWidget):
         self.vram = GaugeCard("VRAM", "vram")
         self.game = GamePanel()
         self.controllers = ControllerPanel()
+        self.cores = CoresPanel()
+        self.network = NetworkPanel()
+        self.disk_cards = {}
+        for d in self.disk_list:
+            card = GaugeCard(tr("Disk"), "fps", fill_alert=True)
+            card.hw.setText(f"{d['name']} · {d['size']}")
+            self.disk_cards["disk_" + d["key"]] = card
 
         # Les cartes sont placées par _apply_layout (choix des cartes, mode compact).
         root.addLayout(grid, 1)
@@ -186,7 +206,7 @@ class MainWindow(QWidget):
         )
 
         # Sampler
-        self.sampler = Sampler()
+        self.sampler = Sampler([d["dev"] for d in self.disk_list])
         self.sampler.interval_ms = self.interval.value()
         self.sampler.sampled.connect(self.on_sample)
         self.sampler.start()
@@ -260,14 +280,21 @@ class MainWindow(QWidget):
         self.l_cards = QLabel(tr("Cards"))
         self.card_boxes = {}
         cards_row = QHBoxLayout()
-        for key, label in (("cpu", "CPU"), ("gpu", "GPU"), ("ram", "RAM"), ("vram", "VRAM"),
-                           ("controllers", "Controllers"), ("game", "Game")):
-            box = QCheckBox(tr(label) if key in ("controllers", "game") else label)
+        for key, label in CARD_LABELS:
+            box = QCheckBox(tr(label))
             box.setChecked(True)
             box.toggled.connect(self._on_layout_option)
             self.card_boxes[key] = box
             cards_row.addWidget(box)
         cards_row.addStretch()
+        self.l_disks = QLabel(tr("Disks"))
+        disks_grid = QGridLayout()
+        for i, d in enumerate(self.disk_list):
+            box = QCheckBox(f"{d['name']} ({d['size']})")
+            box.setChecked(False)
+            box.toggled.connect(self._on_layout_option)
+            self.card_boxes["disk_" + d["key"]] = box
+            disks_grid.addWidget(box, i // 2, i % 2)
 
         self.l_interval = QLabel(tr("Interval"))
         self.l_fps = QLabel(tr("FPS target"))
@@ -300,6 +327,11 @@ class MainWindow(QWidget):
         grid.addWidget(self.accent, 10, 1)
         grid.addWidget(self.l_cards, 11, 0)
         grid.addLayout(cards_row, 11, 1, 1, 3)
+        if self.disk_list:
+            grid.addWidget(self.l_disks, 12, 0, Qt.AlignTop)
+            grid.addLayout(disks_grid, 12, 1, 1, 3)
+        else:
+            self.l_disks.hide()
         grid.setColumnStretch(4, 1)
 
     # -- disposition des cartes ---------------------------------------------- #
@@ -326,22 +358,30 @@ class MainWindow(QWidget):
         de frametime et les manettes : il ne reste que les chiffres."""
         compact = self.compact.isChecked()
         g = self.cards_grid
-        everyone = (self.cpu, self.gpu, self.ram, self.vram, self.controllers, self.game)
+        everyone = (self.cpu, self.gpu, self.ram, self.vram, self.controllers, self.game,
+                    self.cores, self.network, *self.disk_cards.values())
         for w in everyone:
             g.removeWidget(w)
             w.hide()
-        for r in range(8):
+        for r in range(g.rowCount()):
             g.setRowStretch(r, 0)
 
         gauges = [w for key, w in (("cpu", self.cpu), ("gpu", self.gpu),
                                    ("ram", self.ram), ("vram", self.vram))
                   if self.card_boxes[key].isChecked()]
+        gauges += [w for key, w in self.disk_cards.items() if self.card_boxes[key].isChecked()]
         for i, w in enumerate(gauges):
             alone = (i == len(gauges) - 1 and len(gauges) % 2 == 1)
             g.addWidget(w, i // 2, i % 2, 1, 2 if alone else 1)
             w.set_compact(compact)
             w.show()
         row = (len(gauges) + 1) // 2
+        for key, panel in (("cores", self.cores), ("network", self.network)):
+            if self.card_boxes[key].isChecked():
+                g.addWidget(panel, row, 0, 1, 2)
+                panel.set_compact(compact)
+                panel.show()
+                row += 1
         if self.card_boxes["controllers"].isChecked() and not compact:
             g.addWidget(self.controllers, row, 0, 1, 2)
             self.controllers.show()
@@ -421,8 +461,13 @@ class MainWindow(QWidget):
         for i in range(self.accent.count()):
             self.accent.setItemText(i, tr(CLAUDE_ACCENTS[self.accent.itemData(i)][0]))
         self.l_cards.setText(tr("Cards"))
-        self.card_boxes["controllers"].setText(tr("Controllers"))
-        self.card_boxes["game"].setText(tr("Game"))
+        for key, label in CARD_LABELS:
+            self.card_boxes[key].setText(tr(label))
+        self.cores.retext()
+        self.network.retext()
+        self.l_disks.setText(tr("Disks"))
+        for card in self.disk_cards.values():
+            card.title.setText(tr("Disk"))
         self.about_button.setText(tr("About"))
         self.update_bar.retext()
         self.theme.setToolTip(tr("« System » follows the desktop light/dark setting"))
@@ -467,7 +512,7 @@ class MainWindow(QWidget):
         self._apply_glass_window()
         # Le QSS ne couvre pas les couleurs posées en ligne ni le QPainter.
         for card in (self.cpu, self.gpu, self.ram, self.vram, self.game,
-                     self.controllers):
+                     self.controllers, self.cores, self.network, *self.disk_cards.values()):
             card.retheme()
         self.update()
 
@@ -708,6 +753,14 @@ class MainWindow(QWidget):
         self.vram.update_value(vpct, f"{vpct:.0f}%",
                                f"{vu/1024:.1f} / {vt/1024:.1f} {tr('GiB')}")
 
+        self.cores.update_cores(d.get("cpu_cores", []))
+        self.network.update_net(d.get("net_down"), d.get("net_up"), d.get("net_ifaces", []))
+
+        # Disques
+        disks = d.get("disks", {})
+        for info in self.disk_list:
+            self._update_disk(self.disk_cards["disk_" + info["key"]], disks.get(info["dev"]))
+
         # Manettes
         self.controllers.update_controllers(d.get("controllers", []))
 
@@ -725,6 +778,25 @@ class MainWindow(QWidget):
             tr("Updated every {ms} ms").format(ms=self.sampler.interval_ms)
             + f" · {time.strftime('%H:%M:%S')}"
         )
+
+    @staticmethod
+    def _update_disk(card, m):
+        """Jauge = place utilisée ; dessous : place, débits, température."""
+        if not m or not m.get("present"):
+            card.update_value(0, "—", tr("Not mounted"))
+            return
+        temp = m.get("temp")
+        if m["total"]:
+            pct = m["used"] / m["total"] * 100
+            big = f"{pct:.0f}%"
+            line = f"{m['used'] / 2**30:.0f} / {m['total'] / 2**30:.0f} {tr('GiB')}"
+        else:
+            pct, big, line = 0, "—", tr("Not mounted")
+        if temp is not None:
+            line += f" · {temp:.0f}°C"
+        rate = tr("R {r} · W {w} MB/s").format(
+            r=f"{(m['read'] or 0) / 1e6:.1f}", w=f"{(m['write'] or 0) / 1e6:.1f}")
+        card.update_value(pct, big, f"{line}\n{rate}", temp_role(temp) if temp is not None else None)
 
     # -- persistance des réglages ------------------------------------------- #
     def _load_settings(self):
@@ -805,7 +877,7 @@ class MainWindow(QWidget):
         set_claude_accent(accent)
         for key, box in self.card_boxes.items():
             box.blockSignals(True)
-            box.setChecked(_as_bool(s.value("show_" + key, True)))
+            box.setChecked(_as_bool(s.value("show_" + key, not (key.startswith("disk_") or key in OFF_BY_DEFAULT))))
             box.blockSignals(False)
         self._apply_layout()
 

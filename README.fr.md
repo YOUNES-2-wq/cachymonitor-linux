@@ -58,6 +58,9 @@ compagnon, distincte du jeu, qui réunit dans une seule interface visuelle :
   (un seul fichier Python, une seule dépendance) ;
 - la **manette** : modèle, connexion câble ou Bluetooth et niveau de batterie,
   pour ne plus se faire surprendre en pleine partie ;
+- des cartes en option, décochées par défaut (Options > Cartes) : **chaque disque**
+  détecté (place utilisée, vitesse de lecture/écriture, température si le disque la
+  donne), le débit **réseau** et la charge de **chaque cœur** du CPU ;
 - **21 thèmes** (clair, sombre, noir OLED, Nord, Dracula, Catppuccin, Tokyo Night, Gruvbox… et un
   thème « Claude » en verre dépoli), au choix ou en suivant automatiquement le bureau ;
 - un **mode compact** et le choix des cartes à afficher.
@@ -166,6 +169,8 @@ mkdir -p ~/.local/share/applications && sed -e "s|^Exec=.*|Exec=python3 $PWD/cac
 | GPU / VRAM     | `nvidia-smi` (ou NVML), `amdgpu`, `i915` |
 | FPS / session  | logs CSV de **MangoHud**                 |
 | Manettes       | `/sys/class/input` + `power_supply`      |
+| Disques        | `/sys/block` + `/proc/mounts`            |
+| Réseau         | `/sys/class/net`                         |
 
 ## Activer le FPS (MangoHud)
 

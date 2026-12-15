@@ -74,6 +74,9 @@ It is a companion window, separate from the game, that brings together in one in
   dependency);
 - your **controller**: model, wired or Bluetooth connection and battery level, so it
   doesn't die on you mid-game;
+- optional cards, off by default (Options > Cards): **each disk** detected (space used,
+  read/write speed, temperature when the drive reports it), **network** speed and the
+  load of **each CPU core**;
 - **21 themes** (light, dark, OLED black, Nord, Dracula, Catppuccin, Tokyo Night, Gruvbox... and a
   frosted-glass "Claude" theme), chosen by you or following your desktop automatically;
 - a **compact mode** and a choice of which cards to show.
@@ -180,6 +183,8 @@ mkdir -p ~/.local/share/applications && sed -e "s|^Exec=.*|Exec=python3 $PWD/cac
 | GPU / VRAM      | `nvidia-smi` (or NVML), `amdgpu`, `i915` |
 | FPS / session   | **MangoHud** CSV logs                    |
 | Controllers     | `/sys/class/input` + `power_supply`      |
+| Disks           | `/sys/block` + `/proc/mounts`            |
+| Network         | `/sys/class/net`                         |
 
 ## Enable FPS (MangoHud)
 

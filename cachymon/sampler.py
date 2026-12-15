@@ -4,8 +4,9 @@ from PySide6.QtCore import QThread, Signal
 from .config import DEFAULT_INTERVAL_MS
 from .debug import debug_exc
 from .controllers import read_controllers
+from .disks import DiskReader
 from .game import MangoHudGameReader
-from .sensors import make_cpu_reader, read_gpu, read_ram
+from .sensors import NetReader, make_cpu_reader, read_gpu, read_ram
 
 
 
@@ -16,8 +17,10 @@ from .sensors import make_cpu_reader, read_gpu, read_ram
 class Sampler(QThread):
     sampled = Signal(dict)
 
-    def __init__(self):
+    def __init__(self, disk_devs=()):
         super().__init__()
+        self._disks = DiskReader(disk_devs)
+        self._net = NetReader()
         self._running = True
         self.interval_ms = DEFAULT_INTERVAL_MS
         self._cpu = make_cpu_reader()
@@ -33,6 +36,17 @@ class Sampler(QThread):
         except Exception:
             debug_exc("manettes")
             data["controllers"] = []   # une manette exotique ne doit pas tout bloquer
+
+        try:
+            data["disks"] = self._disks.sample()
+        except Exception:
+            debug_exc("disques")
+            data["disks"] = {}
+
+        try:
+            data.update(self._net.sample())
+        except Exception:
+            debug_exc("réseau")
 
         game = self._game.sample()
         if game is not None:

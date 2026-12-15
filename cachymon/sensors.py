@@ -5,6 +5,7 @@ import re
 import glob
 import shutil
 import subprocess
+import time
 
 from .config import _num, _read_first
 from .debug import debug_exc
@@ -529,3 +530,43 @@ def _gpu_none():
         "gpu_name": tr("GPU unavailable"), "gpu_pct": 0.0, "gpu_temp": None,
         "vram_used": 0.0, "vram_total": 0.0, "gpu_clock": None, "gpu_power": None,
     }
+
+
+class NetReader:
+    """Débit réseau total (réception / envoi, octets/s) des cartes physiques.
+
+    Une carte physique (Ethernet, Wi-Fi, USB) a un lien « device » dans
+    /sys/class/net ; lo, docker, VPN, ponts et veth n'en ont pas et sont écartés,
+    sinon un même transfert serait compté deux fois.
+    """
+
+    NET = "/sys/class/net"
+
+    def __init__(self):
+        self._prev = None   # (instant, octets reçus, octets envoyés)
+
+    def _totals(self):
+        rx = tx = 0
+        names = []
+        for path in sorted(glob.glob(os.path.join(self.NET, "*"))):
+            if not os.path.exists(os.path.join(path, "device")):
+                continue
+            r = _num(_read_first(os.path.join(path, "statistics", "rx_bytes")))
+            t = _num(_read_first(os.path.join(path, "statistics", "tx_bytes")))
+            if r is None or t is None:
+                continue
+            rx += r
+            tx += t
+            names.append(os.path.basename(path))
+        return rx, tx, names
+
+    def sample(self, now=None):
+        now = time.monotonic() if now is None else now
+        rx, tx, names = self._totals()
+        prev, self._prev = self._prev, (now, rx, tx)
+        if prev is None or now <= prev[0]:
+            return {"net_down": None, "net_up": None, "net_ifaces": names}
+        dt = now - prev[0]
+        # max(0, …) : un compteur remis à zéro (carte débranchée) ne donne pas un débit négatif.
+        return {"net_down": max(0.0, rx - prev[1]) / dt,
+                "net_up": max(0.0, tx - prev[2]) / dt, "net_ifaces": names}
