@@ -16,6 +16,11 @@ Other Linux distributions: see [manual install](#manual-install-any-distribution
 > Independent community project, made by a CachyOS user. **Not affiliated with the
 > official CachyOS team**; the name is just a nod to the distribution.
 
+https://github.com/user-attachments/assets/3706ad33-f0b8-41da-932f-064105579321
+
+*3D scene made for the video: the game is fictional, the CachyMonitor window is the real interface
+replaying values close to those measured in a real game.*
+
 ![CachyMonitor, dark theme](docs/screenshot.png)
 
 *CPU / GPU / RAM / VRAM gauges with temperatures and trend graphs. At the bottom, the

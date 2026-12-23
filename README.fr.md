@@ -6,6 +6,11 @@ Moniteur système léger : **CPU, GPU, RAM, VRAM, températures et FPS**, avec g
 
 > ℹ️ Projet communautaire indépendant, créé par un utilisateur de CachyOS. **Non affilié à l'équipe officielle de CachyOS** — le nom traduit simplement l'affection pour la distribution.
 
+https://github.com/user-attachments/assets/3706ad33-f0b8-41da-932f-064105579321
+
+*Scène 3D faite pour la vidéo : le jeu est inventé, la fenêtre de CachyMonitor est la vraie interface,
+qui rejoue des valeurs proches de celles mesurées dans un vrai jeu.*
+
 ![CachyMonitor en thème sombre](docs/screenshot.png)
 
 *Jauges CPU / GPU / RAM / VRAM avec températures et courbes de tendance, et en bas les statistiques de session : FPS, 1 % low, 0.1 % low, frametime et goulot d'étranglement CPU/GPU.*
