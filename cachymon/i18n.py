@@ -49,7 +49,6 @@ TRANSLATIONS = {
         "Rose": "Rose",
         "Transparent window (Claude theme)": "Fenêtre transparente (thème Claude)",
         "Animated background (Claude theme)": "Fond animé (thème Claude)",
-        "Compact mode": "Mode compact",
         "Cards": "Cartes",
         "Controllers": "Manettes",
         "Interval": "Intervalle",

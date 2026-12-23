@@ -52,7 +52,8 @@ couleur d'accent, fond animé, fond calme pendant un jeu (figé), fenêtre trans
 (décochée par défaut : Younes l'a trouvée illisible ; clé `transparent_window`). Le fond
 réagit à la machine (rougit entre 70 et 90 °C, halos selon la charge GPU).
 Autres nouveautés : jauges animées avec anneau orange/rouge en alerte (température, RAM/VRAM
->= 85/95 %), FPS en grand, bandes de couleur du frametime, mode compact, choix des cartes.
+>= 85/95 %), FPS en grand, bandes de couleur du frametime, choix des cartes.
+Mode compact retiré le 2026-12-23 (décision de Younes : il cachait la manette et le graphe) ; ne pas le remettre.
 **Piège de test** : fermer une `MainWindow` écrit dans les VRAIS réglages
 (`~/.config/CachyMonitor`) ; lancer tout script de test avec `XDG_CONFIG_HOME` isolé.
 Le flou du bureau derrière une fenêtre transparente dépend du compositeur (KWin Better Blur

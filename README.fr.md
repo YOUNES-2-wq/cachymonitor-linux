@@ -20,7 +20,7 @@ qui rejoue des valeurs proches de celles mesurées dans un vrai jeu.*
 *Thème clair, panneau Options ouvert : intervalle de rafraîchissement, cible FPS, thème (clair / sombre / système), langue et affichage au-dessus des autres fenêtres.*
 
 **21 thèmes**, dont un thème « Claude » en verre dépoli avec choix de la couleur d'accent
-(intensité du verre, fond animé et mode compact dans le panneau Options) :
+(intensité du verre et fond animé dans le panneau Options) :
 
 ![CachyMonitor, thème Claude pendant une partie](docs/cachymonitor-theme2.png)
 
@@ -68,7 +68,7 @@ compagnon, distincte du jeu, qui réunit dans une seule interface visuelle :
   donne), le débit **réseau** et la charge de **chaque cœur** du CPU ;
 - **21 thèmes** (clair, sombre, noir OLED, Nord, Dracula, Catppuccin, Tokyo Night, Gruvbox… et un
   thème « Claude » en verre dépoli), au choix ou en suivant automatiquement le bureau ;
-- un **mode compact** et le choix des cartes à afficher.
+- le choix des cartes à afficher.
 
 Les briques existaient déjà (MangoHud, Goverlay…), mais personne ne les avait
 assemblées en un **tableau de bord compagnon pensé pour le jeu**. C'est toute

@@ -443,13 +443,6 @@ class GaugeCard(HudFrame):
         self.gauge.set(percent, big, sub, sub_role, self._arc_role(percent, sub_role))
         self.trend.push(percent)
 
-    def set_compact(self, on):
-        """Mode compact : ni nom du matériel ni courbe de tendance, jauge réduite."""
-        self.hw.setVisible(not on)
-        self.trend.setVisible(not on)
-        side = 110 if on else 150
-        self.gauge.setMinimumSize(side, side)
-
     def retheme(self):
         """Réapplique les couleurs posées en ligne (le QSS global ne les couvre pas)."""
         self.dot.setStyleSheet(f"color:{col(self.role)}; font-size:12px;")
@@ -556,7 +549,6 @@ class GamePanel(HudFrame):
         self.status.setObjectName("cardSub")
         self.status.setAlignment(Qt.AlignCenter)
         self.idle = True     # aucun jeu détecté : le statut est un texte fixe
-        self._compact = False
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
 
@@ -578,20 +570,6 @@ class GamePanel(HudFrame):
 
         self.retheme()
 
-    def set_compact(self, on):
-        """Mode compact : on garde les chiffres, sans graphe, statut ni boutons."""
-        self.ft_graph.setVisible(not on)
-        self.status.setVisible(not on)
-        self.bottle.setVisible(not on)
-        self.hud_btn.setVisible(not on)
-        if on == self._compact:
-            return
-        self._compact = on
-        if on:
-            self.enable_btn.hide()
-        elif self.idle:
-            self._refresh_idle()      # pas pendant une session : le statut est le sien
-
     def retext(self):
         """Repose les libellés fixes après un changement de langue. Le reste
         (statut, goulot, valeurs) est réécrit au prochain échantillon."""
@@ -611,7 +589,7 @@ class GamePanel(HudFrame):
         """Texte « aucun jeu » + bouton d'aide (seulement si le logging est coupé)."""
         self.status.setText(no_game_text())
         self.enable_btn.setVisible(
-            self.idle and not self._compact and not mangohud_logging_enabled())
+            self.idle and not mangohud_logging_enabled())
 
     def _refresh_hud_btn(self):
         self.hud_btn.setText(tr("Show MangoHud overlay") if mangohud_hud_hidden()
@@ -926,9 +904,6 @@ class NetworkPanel(_TitledPanel):
         self.hw.setText(", ".join(ifaces))
         self.trend.push(down or 0.0)
 
-    def set_compact(self, on):
-        self.trend.setVisible(not on)
-
     def retext(self):
         super().retext()
         self.down.cap.setText(tr("Download"))
@@ -999,9 +974,6 @@ class CoresPanel(_TitledPanel):
     def update_cores(self, values):
         self.bars.set(values)
         self.hw.setText(tr("{n} threads").format(n=len(values)))
-
-    def set_compact(self, on):
-        self.bars.setMinimumHeight(60 if on else 90)
 
     def retheme(self):
         super().retheme()

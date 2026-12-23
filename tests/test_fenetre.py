@@ -59,3 +59,24 @@ def test_dialogues_opaques_avec_le_theme_claude(fenetre):
     box.show()
     assert box.grab().toImage().pixelColor(6, 6).alpha() == 255
     box.close()
+
+
+def test_ancien_mode_compact_ignore(fenetre):
+    # Mode compact retiré : un réglage resté coché ne doit plus rien cacher.
+    cm, win = fenetre
+    s = cm.app_settings()
+    s.setValue("compact", True)
+    try:
+        win._load_settings()
+    finally:
+        s.remove("compact")
+    for w in (win.controllers, win.game, win.game.ft_graph, win.game.hud_btn, win.cpu.trend, win.cpu.hw):
+        assert not w.isHidden()
+
+
+def test_cocher_une_carte_la_montre(fenetre):
+    _cm, win = fenetre
+    for key, panel in (("controllers", win.controllers), ("network", win.network), ("cpu", win.cpu)):
+        for on in (False, True):
+            win.card_boxes[key].setChecked(on)
+            assert panel.isHidden() is not on, key

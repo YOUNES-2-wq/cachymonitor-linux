@@ -32,7 +32,7 @@ session statistics: FPS, 1% low, 0.1% low, frametime and CPU/GPU bottleneck.*
 dark / system), language and always-on-top.*
 
 **21 themes**, including a frosted-glass "Claude" theme with a choice of accent colour
-(glass intensity, animated background and compact mode are in the Options panel):
+(glass intensity and animated background are in the Options panel):
 
 ![CachyMonitor, Claude theme during a game](docs/cachymonitor-theme2.png)
 
@@ -84,7 +84,7 @@ It is a companion window, separate from the game, that brings together in one in
   load of **each CPU core**;
 - **21 themes** (light, dark, OLED black, Nord, Dracula, Catppuccin, Tokyo Night, Gruvbox... and a
   frosted-glass "Claude" theme), chosen by you or following your desktop automatically;
-- a **compact mode** and a choice of which cards to show.
+- a choice of which cards to show.
 
 The building blocks already existed (MangoHud, GOverlay...), but as far as I
 know nobody had put them together into a **companion dashboard built for gaming**. That's

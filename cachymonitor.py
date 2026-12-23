@@ -41,7 +41,7 @@ import time
 # quand Python est lance en mode isole (-I) ou via un lien symbolique.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QBrush, QColor, QIcon, QImage, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QRadialGradient  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QCheckBox, QSpinBox, QComboBox, QToolButton, QListView, QMessageBox, QSlider  # noqa: E402
 from cachymon.config import DEFAULT_FPS_TARGET, DEFAULT_INTERVAL_MS, _as_bool, app_settings, asset_dir  # noqa: E402
@@ -56,7 +56,7 @@ from cachymon.theme import (CLAUDE_ACCENTS, DEFAULT_ACCENT, DEFAULT_GLASS_LEVEL,
 from cachymon.widgets import ControllerPanel, CoresPanel, GamePanel, GaugeCard, NetworkPanel  # noqa: E402
 
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 APP_AUTHOR = "YOUNES-2-wq"
 APP_URL = "https://github.com/YOUNES-2-wq/cachymonitor-linux"
 
@@ -180,7 +180,7 @@ class MainWindow(QWidget):
             card.hw.setText(f"{d['name']} · {d['size']}")
             self.disk_cards["disk_" + d["key"]] = card
 
-        # Les cartes sont placées par _apply_layout (choix des cartes, mode compact).
+        # Les cartes sont placées par _apply_layout (choix des cartes).
         root.addLayout(grid, 1)
 
         # Noms matériel statiques (lus une seule fois)
@@ -256,8 +256,6 @@ class MainWindow(QWidget):
         self.ontop = QCheckBox(tr("Always on top"))
         self.ontop.toggled.connect(self._toggle_ontop)
 
-        self.compact = QCheckBox(tr("Compact mode"))
-        self.compact.toggled.connect(self._on_layout_option)
         self.transparent = QCheckBox(tr("Transparent window (Claude theme)"))
         self.transparent.setChecked(False)      # lisibilité d'abord : opaque par défaut
         self.transparent.toggled.connect(self._on_glass_option)
@@ -283,7 +281,7 @@ class MainWindow(QWidget):
         for key, label in CARD_LABELS:
             box = QCheckBox(tr(label))
             box.setChecked(True)
-            box.toggled.connect(self._on_layout_option)
+            box.toggled.connect(self._apply_layout)
             self.card_boxes[key] = box
             cards_row.addWidget(box)
         cards_row.addStretch()
@@ -292,7 +290,7 @@ class MainWindow(QWidget):
         for i, d in enumerate(self.disk_list):
             box = QCheckBox(f"{d['name']} ({d['size']})")
             box.setChecked(False)
-            box.toggled.connect(self._on_layout_option)
+            box.toggled.connect(self._apply_layout)
             self.card_boxes["disk_" + d["key"]] = box
             disks_grid.addWidget(box, i // 2, i % 2)
 
@@ -317,7 +315,6 @@ class MainWindow(QWidget):
         grid.addWidget(self.lang, 1, 3)
         grid.addWidget(self.ontop, 2, 0, 1, 3)
         grid.addWidget(self.about_button, 2, 3)
-        grid.addWidget(self.compact, 5, 0, 1, 4)
         grid.addWidget(self.transparent, 6, 0, 1, 4)
         grid.addWidget(self.bg_anim, 7, 0, 1, 4)
         grid.addWidget(self.calm, 8, 0, 1, 4)
@@ -335,28 +332,9 @@ class MainWindow(QWidget):
         grid.setColumnStretch(4, 1)
 
     # -- disposition des cartes ---------------------------------------------- #
-    def _on_layout_option(self, _checked=False):
-        """Mode compact ou choix des cartes modifié : on replace tout."""
-        was_compact = getattr(self, "_was_compact", False)
-        self._apply_layout()
-        compact = self.compact.isChecked()
-        if compact == was_compact:
-            return
-        self._was_compact = compact
-        if self.isMaximized() or self.isFullScreen():
-            return
-        if compact:
-            self._normal_size = self.size()      # pour la retrouver en quittant le compact
-            QTimer.singleShot(0, lambda: self.resize(440, self.minimumSizeHint().height()))
-        else:
-            size = getattr(self, "_normal_size", None)
-            QTimer.singleShot(0, lambda: self.resize(size or QSize(560, 720)))
-
-    def _apply_layout(self):
+    def _apply_layout(self, _checked=False):
         """Place les cartes cochées (jauges sur deux colonnes, puis manettes et
-        jeu pleine largeur). Le mode compact retire aussi les courbes, le graphe
-        de frametime et les manettes : il ne reste que les chiffres."""
-        compact = self.compact.isChecked()
+        jeu pleine largeur)."""
         g = self.cards_grid
         everyone = (self.cpu, self.gpu, self.ram, self.vram, self.controllers, self.game,
                     self.cores, self.network, *self.disk_cards.values())
@@ -373,22 +351,19 @@ class MainWindow(QWidget):
         for i, w in enumerate(gauges):
             alone = (i == len(gauges) - 1 and len(gauges) % 2 == 1)
             g.addWidget(w, i // 2, i % 2, 1, 2 if alone else 1)
-            w.set_compact(compact)
             w.show()
         row = (len(gauges) + 1) // 2
         for key, panel in (("cores", self.cores), ("network", self.network)):
             if self.card_boxes[key].isChecked():
                 g.addWidget(panel, row, 0, 1, 2)
-                panel.set_compact(compact)
                 panel.show()
                 row += 1
-        if self.card_boxes["controllers"].isChecked() and not compact:
+        if self.card_boxes["controllers"].isChecked():
             g.addWidget(self.controllers, row, 0, 1, 2)
             self.controllers.show()
             row += 1
         if self.card_boxes["game"].isChecked():
             g.addWidget(self.game, row, 0, 1, 2)
-            self.game.set_compact(compact)
             self.game.show()
             g.setRowStretch(row, 1)
         elif gauges:
@@ -452,7 +427,6 @@ class MainWindow(QWidget):
         self.l_theme.setText(tr("Theme"))
         self.l_lang.setText(tr("Language"))
         self.ontop.setText(tr("Always on top"))
-        self.compact.setText(tr("Compact mode"))
         self.transparent.setText(tr("Transparent window (Claude theme)"))
         self.bg_anim.setText(tr("Animated background (Claude theme)"))
         self.calm.setText(tr("Calm background while gaming"))
@@ -849,11 +823,6 @@ class MainWindow(QWidget):
             # encore affichée à ce stade).
             self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
 
-        compact = _as_bool(s.value("compact", False))
-        self.compact.blockSignals(True)
-        self.compact.setChecked(compact)
-        self.compact.blockSignals(False)
-        self._was_compact = compact
         for box, key, default in ((self.transparent, "transparent_window", False),
                                   (self.bg_anim, "bg_anim", True),
                                   (self.calm, "calm_game", True)):
@@ -893,7 +862,6 @@ class MainWindow(QWidget):
         s.setValue("language", self.lang_mode)
         s.setValue("options_open", self.opt_button.isChecked())
         s.setValue("ontop", self.ontop.isChecked())
-        s.setValue("compact", self.compact.isChecked())
         s.setValue("transparent_window", self.transparent.isChecked())
         s.setValue("bg_anim", self.bg_anim.isChecked())
         s.setValue("calm_game", self.calm.isChecked())
