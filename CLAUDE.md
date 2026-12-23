@@ -37,8 +37,8 @@ toutes les 6 h, une barre, un bouton. Rien ne s'installe sans clic : pas de mode
 automatique, pas de bouton Redémarrer, pas de nouvelles tentatives, pas de pourcentage.
 Ne pas rajouter ces fonctions sans demande explicite de Younes. Paquet AUR : compare la
 version AUR (pas GitHub), installe par `yay`/`paru --sudo pkexec` (20 min au plus, arrêt à la
-fermeture de la fenêtre). Sources : lien vers la release seulement. **Non testé** :
-installation réelle via l'AUR. Tests : `tests/test_updater.py`.
+fermeture de la fenêtre). Sources : lien vers la release seulement. **Bien testé** :
+installation réelle via la barre (AUR), plusieurs fois par Younes, marche parfaitement. Tests : `tests/test_updater.py`.
 
 ## Thèmes et apparence (version 1.6.0, 2026-11-24)
 `cachymon/theme.py` : 21 palettes (`THEMES`), chaque rôle de couleur doit exister dans toutes
