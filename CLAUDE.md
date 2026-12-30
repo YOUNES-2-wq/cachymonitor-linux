@@ -6,9 +6,12 @@ Moniteur système gaming (Python + PySide6) pour **Linux uniquement**.
 ## Organisation du code
 `cachymonitor.py` ne garde que le point d'entrée : `APP_VERSION`, `MainWindow`, `main()`.
 Le reste vit dans `cachymon/` : `config` (constantes, `APP_ROOT`), `i18n` (TRANSLATIONS,
-`tr`), `theme`, `sensors` (CPU, RAM, GPU), `controllers` (manettes via /sys), `game`
+`tr`), `theme` (palettes), `style` (palette Qt et feuille de style), `glass` (fond animé du
+thème Claude), `sensors` (CPU, RAM, GPU, réseau), `disks`, `controllers` (manettes via /sys), `game`
 (statistiques + lecteur MangoHud), `mangohud_conf`, `sampler`, `widgets`, `debug`,
 `updater` (mises à jour : logique + installation AUR), `update_bar` (barre d'interface).
+Textes fixes de la fenêtre : posés à un seul endroit, `MainWindow.retext()`. Cartes : toutes dans
+`MainWindow.cards`, par clé de réglage.
 Piège : une globale réécrite (`global X`) doit rester dans le module qui la définit.
 
 ## Contrôles avant une release
@@ -43,7 +46,7 @@ installation réelle via la barre (AUR), plusieurs fois par Younes, marche parfa
 ## Thèmes et apparence (version 1.6.0, 2026-11-24)
 `cachymon/theme.py` : 21 palettes (`THEMES`), chaque rôle de couleur doit exister dans toutes
 (`tests/test_themes.py` vérifie rôles, hexadécimal, libellés traduits et contraste texte/carte).
-Le thème **Claude** est « en verre » (`is_glass()`) : `MainWindow.paintEvent` peint un fond
+Le thème **Claude** est « en verre » (`is_glass()`) : `GlassBackground` (`cachymon/glass.py`) peint un fond
 dégradé avec trois halos qui dérivent (calculé en petit puis agrandi, grain et quadrillage en
 cache : ~8 % d'un cœur animé, ~0 % figé, mesuré hors écran), les cartes (`HudFrame`) ont
 bordure en dégradé et repères d'angle, les jauges des graduations et un dégradé conique.

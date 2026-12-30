@@ -1,17 +1,12 @@
-"""CachyMonitor : module controllers (voir cachymonitor.py)."""
+"""CachyMonitor : manettes connectées et leur batterie."""
 
-import os
 import glob
+import os
 
 from .config import _num, _read_first
 
 
-
-# ----------------------------------------------------------------------------- #
-#  Manettes
-# ----------------------------------------------------------------------------- #
-#
-# Linux : chaque manette reconnue par le noyau a un nœud /sys/class/input/jsN.
+# Chaque manette reconnue par le noyau a un nœud /sys/class/input/jsN.
 # Son périphérique d'entrée donne le nom et le bus (USB ou Bluetooth) ; la
 # batterie, quand le pilote la publie, est un « power_supply » rangé sous le même
 # périphérique HID (hid-playstation, hid-sony, hid-nintendo, xpadneo…) ou un

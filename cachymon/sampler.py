@@ -1,20 +1,19 @@
-"""CachyMonitor : module sampler (voir cachymonitor.py)."""
+"""CachyMonitor : fil d'échantillonnage (une lecture lente, comme nvidia-smi, ne doit pas
+bloquer l'interface)."""
 
 from PySide6.QtCore import QThread, Signal
+
 from .config import DEFAULT_INTERVAL_MS
-from .debug import debug_exc
 from .controllers import read_controllers
+from .debug import debug_exc
 from .disks import DiskReader
 from .game import MangoHudGameReader
-from .sensors import NetReader, make_cpu_reader, read_gpu, read_ram
+from .sensors import CpuReader, NetReader, read_gpu, read_ram
 
-
-
-# ----------------------------------------------------------------------------- #
-#  Thread d'échantillonnage (évite de bloquer l'UI avec nvidia-smi)
-# ----------------------------------------------------------------------------- #
 
 class Sampler(QThread):
+    """Mesure tout à intervalle régulier et envoie le résultat à la fenêtre."""
+
     sampled = Signal(dict)
 
     def __init__(self, disk_devs=()):
@@ -23,14 +22,11 @@ class Sampler(QThread):
         self._net = NetReader()
         self._running = True
         self.interval_ms = DEFAULT_INTERVAL_MS
-        self._cpu = make_cpu_reader()
+        self._cpu = CpuReader()
         self._game = MangoHudGameReader()
 
     def _collect(self):
-        data = {}
-        data.update(self._cpu.sample())
-        data.update(read_ram())
-        data.update(read_gpu())
+        data = {**self._cpu.sample(), **read_ram(), **read_gpu()}
         try:
             data["controllers"] = read_controllers()
         except Exception:
@@ -60,7 +56,6 @@ class Sampler(QThread):
         return data
 
     def run(self):
-        self._game.start()
         while self._running:
             try:
                 data = self._collect()
@@ -79,5 +74,4 @@ class Sampler(QThread):
 
     def stop(self):
         self._running = False
-        self._game.stop()
         self.wait(8000)   # une mesure en cours (nvidia-smi...) peut durer plusieurs secondes

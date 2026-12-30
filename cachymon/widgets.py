@@ -1,20 +1,22 @@
-"""CachyMonitor : module widgets (voir cachymonitor.py)."""
+"""CachyMonitor : éléments visuels (jauges, courbes, cartes), dessinés au QPainter."""
 
+import math
 from collections import deque
-from PySide6.QtCore import Qt, QPointF, QRectF, QEasingCurve, QVariantAnimation
-from PySide6.QtGui import QPainter, QColor, QPainterPath, QPen, QBrush, QFont, QLinearGradient, QConicalGradient
-from PySide6.QtWidgets import QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout, QSizePolicy, QPushButton, QMessageBox, QGraphicsDropShadowEffect
+
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
+                           QPainterPath, QPen)
+from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+                               QListView, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
+                               QWidget)
+
 from .config import DEFAULT_FPS_TARGET, GAME_WINDOW_S, HISTORY
 from .game import bottleneck
 from .i18n import tr
-from .mangohud_conf import enable_mangohud_logging, mangohud_conf_path, mangohud_hud_hidden, mangohud_logging_enabled, no_game_text, set_mangohud_hud_hidden
+from .mangohud_conf import (enable_mangohud_logging, mangohud_conf_path, mangohud_hud_hidden,
+                            mangohud_logging_enabled, no_game_text, set_mangohud_hud_hidden)
 from .theme import col, glass_level, is_glass
 
-
-
-# ----------------------------------------------------------------------------- #
-#  Widgets graphiques
-# ----------------------------------------------------------------------------- #
 
 def tabular_digits(font, on=True):
     """Chiffres de largeur fixe (caractéristique « tnum » de la police) : une valeur
@@ -28,6 +30,55 @@ def tabular_digits(font, on=True):
     except Exception:
         pass
     return font
+
+
+def _with_alpha(color, alpha):
+    """Copie de la couleur avec une autre opacité (0 à 255)."""
+    c = QColor(color)
+    c.setAlpha(alpha)
+    return c
+
+
+def _fill_under(p, path, x0, x1, h, color, top_alpha, bottom_alpha):
+    """Remplit la surface sous une courbe, en dégradé vertical."""
+    fill = QPainterPath(path)
+    fill.lineTo(x1, h)
+    fill.lineTo(x0, h)
+    fill.closeSubpath()
+    grad = QLinearGradient(0, 0, 0, h)
+    grad.setColorAt(0, _with_alpha(color, top_alpha))
+    grad.setColorAt(1, _with_alpha(color, bottom_alpha))
+    p.fillPath(fill, QBrush(grad))
+
+
+def _halo_pen(color, strength):
+    """Trait large et translucide, dessiné sous une courbe pour la faire rayonner."""
+    halo = _with_alpha(color, int(strength * glass_level()))
+    return QPen(halo, 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+
+
+class DropDownComboBox(QComboBox):
+    """Liste déroulante qui s'ouvre TOUJOURS sous le champ, sur un fond opaque.
+
+    Laissés au style du bureau, Breeze et Adwaita affichent la liste comme un
+    menu centré sur l'entrée courante : choisie la dernière entrée, la liste
+    s'ouvre vers le haut — déroutant — et son fond translucide laisse voir le
+    bureau à travers. La règle QSS « combobox-popup: 0 » impose la liste
+    déroulante classique ; les deux réglages ci-dessous rendent son conteneur
+    opaque. Ils sont reposés à chaque ouverture car le style du bureau les
+    réapplique après coup (et seule une fenêtre encore invisible peut changer
+    de transparence).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setView(QListView())
+
+    def showPopup(self):
+        popup = self.view().window()
+        popup.setAttribute(Qt.WA_TranslucentBackground, False)
+        popup.setAutoFillBackground(True)
+        super().showPopup()
 
 
 class HudFrame(QFrame):
@@ -49,9 +100,7 @@ class HudFrame(QFrame):
         edge = QLinearGradient(0, 0, w, h)
         edge.setColorAt(0.0, QColor(255, 255, 255, int(35 + 110 * lvl)))
         edge.setColorAt(0.5, QColor(255, 255, 255, 10))
-        tint = QColor(accent)
-        tint.setAlpha(int(30 + 110 * lvl))
-        edge.setColorAt(1.0, tint)
+        edge.setColorAt(1.0, _with_alpha(accent, int(30 + 110 * lvl)))
         border = QPainterPath()
         border.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 18, 18)
         p.setPen(QPen(QBrush(edge), 1.2))
@@ -91,67 +140,47 @@ class Sparkline(QWidget):
         self.data.append(value)
         self.update()
 
+    def _scale_max(self, valid):
+        """Valeur correspondant au haut du graphe."""
+        if self.max_value is not None:
+            return self.max_value
+        return max(max(valid) * 1.15, self.min_scale) or 1.0
+
+    def _segments(self):
+        """Morceaux de courbe continus, [(index, valeur), …] : coupés aux mesures absentes."""
+        segment = []
+        for i, value in enumerate(self.data):
+            if value is not None:
+                segment.append((i, value))
+            elif segment:
+                yield segment
+                segment = []
+        if segment:
+            yield segment
+
     def paintEvent(self, _):
+        valid = [v for v in self.data if v is not None]
+        if not valid:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         color = QColor(col(self.role))
-
-        if not self.data:
-            return
-        vals = list(self.data)
-        valid = [v for v in vals if v is not None]
-        if not valid:
-            return
-
-        if self.max_value is not None:
-            vmax = self.max_value
-        else:
-            vmax = max(max(valid) * 1.15, self.min_scale) or 1.0
-
-        n = len(vals)
-        step = w / max(1, n - 1)
-
-        def pt(i, v):
-            return QPointF(i * step, h - (min(v, vmax) / vmax) * (h - 4) - 2)
-
-        # On découpe en segments contigus (sauts sur les None).
         line = QPen(color, 2)
         line.setJoinStyle(Qt.RoundJoin)
-        i = 0
-        while i < n:
-            if vals[i] is None:
-                i += 1
-                continue
-            j = i
-            seg = []
-            while j < n and vals[j] is not None:
-                seg.append((j, vals[j]))
-                j += 1
-            if len(seg) >= 1:
-                path = QPainterPath()
-                path.moveTo(pt(seg[0][0], seg[0][1]))
-                for k, v in seg[1:]:
-                    path.lineTo(pt(k, v))
-                # remplissage dégradé sous la courbe
-                fill = QPainterPath(path)
-                fill.lineTo(QPointF(seg[-1][0] * step, h))
-                fill.lineTo(QPointF(seg[0][0] * step, h))
-                fill.closeSubpath()
-                grad = QLinearGradient(0, 0, 0, h)
-                c = QColor(color)
-                c.setAlpha(90)
-                grad.setColorAt(0, c)
-                c2 = QColor(color)
-                c2.setAlpha(0)
-                grad.setColorAt(1, c2)
-                p.fillPath(fill, QBrush(grad))
-                if is_glass():
-                    halo = QColor(color)
-                    halo.setAlpha(int(90 * glass_level()))
-                    p.strokePath(path, QPen(halo, 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                p.strokePath(path, line)
-            i = j
+        vmax = self._scale_max(valid)
+        step = w / max(1, len(self.data) - 1)
+
+        for segment in self._segments():
+            points = [QPointF(i * step, h - (min(v, vmax) / vmax) * (h - 4) - 2)
+                      for i, v in segment]
+            path = QPainterPath(points[0])
+            for point in points[1:]:
+                path.lineTo(point)
+            _fill_under(p, path, points[0].x(), points[-1].x(), h, color, 90, 0)
+            if is_glass():
+                p.strokePath(path, _halo_pen(color, 90))
+            p.strokePath(path, line)
 
 
 class FrametimeGraph(QWidget):
@@ -179,73 +208,61 @@ class FrametimeGraph(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        color = QColor(col(self.role))
-        muted = QColor(col("muted"))
-
         if len(self.data) < 2:
-            p.setPen(muted)
+            p.setPen(QColor(col("muted")))
             p.drawText(self.rect(), Qt.AlignCenter, tr("waiting for data…"))
             return
+        self._paint_bands(p)
+        self._paint_target(p)
+        self._paint_curve(p)
 
-        # Échelle : au moins 2x la cible, sinon le pic max (avec marge).
-        peak = max(self.data)
-        top = max(self.target_ms * 2.0, peak * 1.15)
+    def _y(self, ms):
+        """Position verticale d'un frametime. Échelle : au moins 2x la cible, sinon le
+        pic le plus haut (avec marge). Haut du graphe = image lente = mauvais."""
+        top = max(self.target_ms * 2.0, max(self.data) * 1.15)
+        return self.height() - (min(ms, top) / top) * self.height()
 
-        def y_of(v):
-            return h - (min(v, top) / top) * h
+    def _paint_bands(self, p):
+        """Fond : vert = à la cible, orange = un peu au-dessus, rouge = saccade."""
+        y_ok, y_warn = self._y(self.target_ms * 1.25), self._y(self.target_ms * 2.0)
+        for y0, y1, role in ((y_ok, self.height(), "ok"), (y_warn, y_ok, "warn"),
+                             (0, y_warn, "bad")):
+            p.fillRect(QRectF(0, y0, self.width(), max(0.0, y1 - y0)),
+                       _with_alpha(col(role), 26))
 
-        # Bandes de fond : vert = à la cible, orange = un peu au-dessus, rouge = saccade.
-        # (haut du graphe = frametime élevé = mauvais)
-        y_ok, y_warn = y_of(self.target_ms * 1.25), y_of(self.target_ms * 2.0)
-        for y0, y1, role in ((y_ok, h, "ok"), (y_warn, y_ok, "warn"), (0, y_warn, "bad")):
-            band = QColor(col(role))
-            band.setAlpha(26)
-            p.fillRect(QRectF(0, y0, w, max(0.0, y1 - y0)), band)
-
-        # Ligne de repère (cible)
-        ty = y_of(self.target_ms)
-        pen = QPen(muted, 1, Qt.DashLine)
-        p.setPen(pen)
-        p.drawLine(0, int(ty), w, int(ty))
+    def _paint_target(self, p):
+        """Ligne de repère pointillée à la cible, avec sa valeur."""
+        muted = QColor(col("muted"))
+        y = int(self._y(self.target_ms))
+        p.setPen(QPen(muted, 1, Qt.DashLine))
+        p.drawLine(0, y, self.width(), y)
         p.setPen(muted)
-        f = p.font(); f.setPointSize(8); p.setFont(f)
-        p.drawText(4, max(10, int(ty) - 3), f"{self.target_ms:.1f} ms")
+        font = p.font()
+        font.setPointSize(8)
+        p.setFont(font)
+        p.drawText(4, max(10, y - 3), f"{self.target_ms:.1f} ms")
 
-        # Courbe remplie
-        step = w / max(1, len(self.data) - 1)
-        path = QPainterPath()
-        path.moveTo(0, y_of(self.data[0]))
-        for i, v in enumerate(self.data[1:], start=1):
-            path.lineTo(i * step, y_of(v))
+    def _paint_curve(self, p):
+        """Courbe remplie, avec un point rouge sur chaque pic (> 2x la cible)."""
+        w, h = self.width(), self.height()
+        color = QColor(col(self.role))
+        step = w / (len(self.data) - 1)
+        points = [QPointF(i * step, self._y(ms)) for i, ms in enumerate(self.data)]
+        path = QPainterPath(points[0])
+        for point in points[1:]:
+            path.lineTo(point)
 
-        fill = QPainterPath(path)
-        fill.lineTo(w, h)
-        fill.lineTo(0, h)
-        fill.closeSubpath()
-        grad = QLinearGradient(0, 0, 0, h)
-        c = QColor(color); c.setAlpha(110)
-        grad.setColorAt(0, c)
-        c2 = QColor(color); c2.setAlpha(10)
-        grad.setColorAt(1, c2)
-        p.fillPath(fill, QBrush(grad))
-
+        _fill_under(p, path, 0, w, h, color, 110, 10)
         if is_glass():
-            halo = QColor(color)
-            halo.setAlpha(int(100 * glass_level()))
-            p.setPen(QPen(halo, 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.drawPath(path)
-        p.setPen(QPen(color, 1.6))
-        p.drawPath(path)
+            p.strokePath(path, _halo_pen(color, 100))
+        p.strokePath(path, QPen(color, 1.6))
 
-        # Marqueurs sur les pics importants (> 2x la cible)
-        spike = self.target_ms * 2.0
         bad = QColor(col("bad"))
         p.setPen(QPen(bad, 1))
         p.setBrush(QBrush(bad))
-        for i, v in enumerate(self.data):
-            if v >= spike:
-                p.drawEllipse(QPointF(i * step, y_of(v)), 2.2, 2.2)
+        for ms, point in zip(self.data, points):
+            if ms >= self.target_ms * 2.0:
+                p.drawEllipse(point, 2.2, 2.2)
 
 
 class CircularGauge(QWidget):
@@ -280,7 +297,8 @@ class CircularGauge(QWidget):
         self.update()
 
     def set(self, percent, big, sub, sub_role=None, arc_role=None):
-        new = float(max(0.0, min(100.0, percent)))   # float : Qt n'interpole pas un int vers un float
+        # float : Qt n'interpole pas un int vers un float
+        new = float(max(0.0, min(100.0, percent)))
         self.big = big
         self.sub = sub
         self.sub_role = sub_role or "muted"
@@ -303,72 +321,66 @@ class CircularGauge(QWidget):
         side = min(w, h)
         thick = max(8, side * 0.11)
         margin = thick / 2 + 4
-        rect = QRectF(
-            (w - side) / 2 + margin,
-            (h - side) / 2 + margin,
-            side - 2 * margin,
-            side - 2 * margin,
-        )
+        ring = QRectF((w - side) / 2 + margin, (h - side) / 2 + margin,
+                      side - 2 * margin, side - 2 * margin)
+        self._paint_ring(p, ring, thick)
+        self._paint_texts(p, ring, side)
 
-        # anneau de fond (en verre : un voile blanc, pas un aplat sombre)
-        bg = QPen(QColor(255, 255, 255, 22) if is_glass() else QColor(col("ring")), thick)
-        bg.setCapStyle(Qt.RoundCap)
-        p.setPen(bg)
-        p.drawArc(rect, 0, 360 * 16)
-
-        # arc de progression (départ en haut, sens horaire), avec un léger halo
-        arc_color = QColor(col(self.arc_role))
-        span = int(-self.shown / 100.0 * 360 * 16)
+    def _paint_ring(self, p, ring, thick):
+        """Anneau de fond, puis arc de progression (départ en haut, sens horaire)."""
         glass = is_glass()
-        if glass:
-            self._paint_ticks(p, rect, thick, arc_color)
-        if span:
-            glow_color = QColor(arc_color)
-            glow_color.setAlpha(int(120 * glass_level()) if glass else 45)
-            glow = QPen(glow_color, thick * ((1.3 + glass_level()) if glass else 1.6))
-            glow.setCapStyle(Qt.RoundCap)
-            p.setPen(glow)
-            p.drawArc(rect, 90 * 16, span)
-        pen = QPen(arc_color, thick)
-        frac = self.shown / 100.0
-        if glass and frac > 0.02:
-            # Dégradé conique : la queue de l'arc est sombre, la tête est claire.
-            grad = QConicalGradient(rect.center(), 90)
-            tail = QColor(arc_color)
-            tail.setAlpha(150)
-            grad.setColorAt(1.0, tail)
-            grad.setColorAt(0.0, tail)      # le bout arrondi du départ déborde de ce côté
-            grad.setColorAt(max(0.001, 1.0 - frac), arc_color.lighter(100 + int(60 * glass_level())))
-            pen = QPen(QBrush(grad), thick)
-        pen.setCapStyle(Qt.RoundCap)
-        p.setPen(pen)
-        p.drawArc(rect, 90 * 16, span)
+        color = QColor(col(self.arc_role))
+        start = 90 * 16                                 # Qt compte en 1/16 de degré
+        span = int(-self.shown / 100.0 * 360 * 16)
 
-        # valeur centrale
+        # en verre : un voile blanc, pas un aplat sombre
+        track = QColor(255, 255, 255, 22) if glass else QColor(col("ring"))
+        p.setPen(QPen(track, thick, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(ring, 0, 360 * 16)
+
+        if glass:
+            self._paint_ticks(p, ring, thick, color)
+        if span:     # léger halo sous l'arc
+            alpha = int(120 * glass_level()) if glass else 45
+            width = 1.3 + glass_level() if glass else 1.6
+            p.setPen(QPen(_with_alpha(color, alpha), thick * width, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(ring, start, span)
+        p.setPen(QPen(self._arc_brush(ring, color), thick, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(ring, start, span)
+
+    def _arc_brush(self, ring, color):
+        """Couleur unie, ou en verre un dégradé : queue de l'arc sombre, tête claire."""
+        frac = self.shown / 100.0
+        if not is_glass() or frac <= 0.02:
+            return QBrush(color)
+        grad = QConicalGradient(ring.center(), 90)
+        tail = _with_alpha(color, 150)
+        grad.setColorAt(1.0, tail)
+        grad.setColorAt(0.0, tail)      # le bout arrondi du départ déborde de ce côté
+        grad.setColorAt(max(0.001, 1.0 - frac), color.lighter(100 + int(60 * glass_level())))
+        return QBrush(grad)
+
+    def _paint_texts(self, p, ring, side):
+        """Valeur au centre, puis sous-texte (une ou plusieurs lignes)."""
+        font = QFont()
+        font.setPointSizeF(max(14, side * 0.16))
+        font.setBold(True)
+        p.setFont(tabular_digits(font, is_glass()))
         p.setPen(QColor(col("text")))
-        f = QFont()
-        f.setPointSizeF(max(14, side * 0.16))
-        f.setBold(True)
-        tabular_digits(f, glass)
-        p.setFont(f)
-        big_rect = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * 0.70)
+        big_rect = QRectF(ring.x(), ring.y(), ring.width(), ring.height() * 0.70)
         p.drawText(big_rect, Qt.AlignCenter, self.big)
 
-        # sous-texte (peut contenir plusieurs lignes via \n)
+        font = QFont()
+        font.setPointSizeF(max(8, side * 0.058))
+        p.setFont(font)
         p.setPen(QColor(col(self.sub_role)))
-        sf = QFont()
-        sf.setPointSizeF(max(8, side * 0.058))
-        p.setFont(sf)
-        sub_rect = QRectF(
-            rect.x(), rect.y() + rect.height() * 0.54,
-            rect.width(), rect.height() * 0.34,
-        )
+        sub_rect = QRectF(ring.x(), ring.y() + ring.height() * 0.54,
+                          ring.width(), ring.height() * 0.34)
         p.drawText(sub_rect, Qt.AlignHCenter | Qt.AlignTop, self.sub)
-
 
     def _paint_ticks(self, p, rect, thick, arc_color):
         """Graduations autour de l'anneau (mode verre) : allumées jusqu'à la valeur."""
-        import math
+        lvl = glass_level()
         cx, cy = rect.center().x(), rect.center().y()
         r_out = rect.width() / 2 + thick / 2 + 5
         r_in = r_out - 4
@@ -377,7 +389,6 @@ class CircularGauge(QWidget):
         for i in range(count):
             a = math.radians(90 - i * 360.0 / count)        # haut, puis sens horaire
             c = QColor(arc_color) if i < lit else QColor(255, 255, 255)
-            lvl = glass_level()
             c.setAlpha(int(80 + 250 * lvl) if i < lit else int(14 + 60 * lvl))
             long_tick = (i % 5 == 0)
             ri = r_in - (2 if long_tick else 0)
@@ -454,10 +465,10 @@ class GaugeCard(HudFrame):
 class StatBox(QVBoxLayout):
     """Petite statistique : grande valeur + libellé dessous."""
 
-    def __init__(self, label, role="text", big=False, font_px=None, glow=False):
+    def __init__(self, label, role="text", font_px=20, glow=False):
         super().__init__()
         self.setSpacing(0)
-        self._font_px = font_px or (34 if big else 20)
+        self._font_px = font_px
         self.role = role
         self._glow = glow
         self.value = QLabel("—")
@@ -486,9 +497,7 @@ class StatBox(QVBoxLayout):
                 fx = QGraphicsDropShadowEffect(self.value)
                 fx.setBlurRadius(8 + 40 * glass_level())
                 fx.setOffset(0, 0)
-                c = QColor(col(self.role))
-                c.setAlpha(int(50 + 250 * glass_level()))
-                fx.setColor(c)
+                fx.setColor(_with_alpha(col(self.role), int(50 + 250 * glass_level())))
                 self.value.setGraphicsEffect(fx)
             else:
                 self.value.setGraphicsEffect(None)
@@ -525,12 +534,14 @@ class GamePanel(HudFrame):
         # Ligne de statistiques
         stats = QHBoxLayout()
         stats.setSpacing(6)
-        self.s_fps = StatBox("FPS", "fps", font_px=56, glow=True)   # le chiffre qu'on lit d'un coup d'oeil
+        # Le chiffre qu'on lit d'un coup d'œil.
+        self.s_fps = StatBox("FPS", "fps", font_px=56, glow=True)
         self.s_low1 = StatBox(tr("1% LOW ({win:.0f} s)").format(win=GAME_WINDOW_S), "text")
         self.s_low01 = StatBox(tr("0.1% LOW ({win:.0f} s)").format(win=GAME_WINDOW_S), "text")
         self.s_avg = StatBox(tr("AVERAGE ({win:.0f} s)").format(win=GAME_WINDOW_S), "muted")
         self.s_ft = StatBox("FRAMETIME", "ft")
-        for s in (self.s_fps, self.s_low1, self.s_low01, self.s_avg, self.s_ft):
+        self.stats = (self.s_fps, self.s_low1, self.s_low01, self.s_avg, self.s_ft)
+        for s in self.stats:
             stats.addLayout(s)
         lay.addLayout(stats)
 
@@ -552,14 +563,14 @@ class GamePanel(HudFrame):
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
 
-        # Linux : propose d'activer le logging MangoHud quand il est coupé
+        # Propose d'activer le logging MangoHud quand il est coupé
         self.enable_btn = QPushButton(tr("Enable MangoHud logging"))
         self.enable_btn.setObjectName("optButton")
         self.enable_btn.setCursor(Qt.PointingHandCursor)
         self.enable_btn.clicked.connect(self._enable_logging)
         lay.addWidget(self.enable_btn, 0, Qt.AlignCenter)
 
-        # Linux : afficher/cacher le HUD MangoHud (les logs continuent)
+        # Afficher/cacher le HUD MangoHud (les logs continuent)
         self.hud_btn = QPushButton()
         self.hud_btn.setObjectName("optButton")
         self.hud_btn.setCursor(Qt.PointingHandCursor)
@@ -625,7 +636,7 @@ class GamePanel(HudFrame):
     def retheme(self):
         self.dot.setStyleSheet(f"color:{col('fps')}; font-size:12px;")
         self.game.setStyleSheet(f"color:{col('fps')};")
-        for s in (self.s_fps, self.s_low1, self.s_low01, self.s_avg, self.s_ft):
+        for s in self.stats:
             s.retheme()
         self._apply_bottle()
         self.ft_graph.update()
@@ -645,7 +656,7 @@ class GamePanel(HudFrame):
         return "bad"
 
     def clear(self):
-        for s in (self.s_fps, self.s_low1, self.s_low01, self.s_avg, self.s_ft):
+        for s in self.stats:
             s.value.setText("—")
         self.game.setText("")
         self.bottle.setText("")
@@ -957,8 +968,8 @@ class CoreBars(QWidget):
                 p.setPen(QColor(col("text")))
                 p.drawText(QRectF(i * slot, bottom, slot, label_h), Qt.AlignCenter, f"{v:.0f}")
                 p.setPen(QColor(col("muted")))
-                p.drawText(QRectF(i * slot, bottom + label_h, slot, label_h), Qt.AlignCenter, str(i))
-        p.end()
+                p.drawText(QRectF(i * slot, bottom + label_h, slot, label_h), Qt.AlignCenter,
+                           str(i))
 
 
 class CoresPanel(_TitledPanel):

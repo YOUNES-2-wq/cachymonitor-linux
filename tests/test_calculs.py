@@ -189,3 +189,27 @@ def test_config_mangohud_sauvegarde_d_origine_gardee(tmp_path, monkeypatch):
     mc.set_mangohud_hud_hidden(True)
     bak = (tmp_path / "MangoHud.conf.cachymonitor.bak").read_text()
     assert bak == "fps_limit=60\n"      # l'original, pas la version modifiée
+
+
+def test_log_dans_un_sous_dossier_par_jeu(tmp_path, monkeypatch):
+    """GOverlay range les logs dans logs/<jeu>/ : il faut les trouver aussi."""
+    from cachymon import game
+    (tmp_path / "eFootball_").mkdir()
+    log = tmp_path / "eFootball_" / "eFootball_2026-12-26_14-22-31.csv"
+    log.write_text("fps\n60\n")
+    monkeypatch.setattr(game, "FPS_LOG_DIRS", [str(tmp_path)])
+    assert MangoHudGameReader._newest_log()[0] == str(log)
+
+
+def test_log_lu_au_fur_et_a_mesure(tmp_path):
+    """Une ligne à moitié écrite est reprise entière à la lecture suivante."""
+    log = tmp_path / "jeu.csv"
+    s = 1_000_000_000      # MangoHud compte en nanosecondes
+    log.write_text(f"os,cpu\nfps,frametime,elapsed\n60,16.6,0\n60,16.6,{6 * s}\n70,14")
+    reader = MangoHudGameReader()
+    reader._consume(str(log))
+    assert list(reader._samples) == [(6.0, 60.0, 16.6)]     # t = 0 : lancement, ignoré
+    with open(log, "a") as f:
+        f.write(f".2,{7 * s}\n0,0,{8 * s}\n")               # puis une image à 0 fps, ignorée
+    reader._consume(str(log))
+    assert list(reader._samples) == [(6.0, 60.0, 16.6), (7.0, 70.0, 14.2)]

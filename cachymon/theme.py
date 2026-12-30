@@ -1,9 +1,9 @@
-"""CachyMonitor : module theme (voir cachymonitor.py)."""
+"""CachyMonitor : thèmes (palettes de couleurs) et réglages du thème Claude."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
-from .i18n import DEFAULT_LANG, set_language
 
+from .i18n import DEFAULT_LANG, set_language
 
 
 set_language(DEFAULT_LANG)
@@ -13,7 +13,7 @@ set_language(DEFAULT_LANG)
 #  Thèmes
 # ----------------------------------------------------------------------------- #
 #
-# Aucune couleur n'est écrite en dur dans le reste du fichier : le code désigne
+# Aucune couleur n'est écrite en dur dans le reste de l'appli : le code désigne
 # un « rôle » (cpu, texte, alerte…) et col() renvoie la teinte du thème actif.
 # Changer de thème se résume donc à changer de dictionnaire puis à redessiner.
 #
@@ -402,7 +402,11 @@ THEMES = {
 }
 
 # Modes proposés à l'utilisateur. « système » suit le réglage du bureau.
-THEME_MODES = ("systeme", "sombre", "noir", "midnight", "graphite", "aurora", "emerald", "nord", "dracula", "mocha", "macchiato", "frappe", "tokyo", "gruvbox", "rosepine", "onedark", "solarized", "claude", "clair", "latte", "nordclair", "solarizedclair")
+THEME_MODES = (
+    "systeme", "sombre", "noir", "midnight", "graphite", "aurora", "emerald", "nord",
+    "dracula", "mocha", "macchiato", "frappe", "tokyo", "gruvbox", "rosepine", "onedark",
+    "solarized", "claude", "clair", "latte", "nordclair", "solarizedclair",
+)
 THEME_LABELS = {
     "systeme": "System",
     "sombre": "Dark",
@@ -496,11 +500,7 @@ def system_theme():
     Qt 6.5+ rapporte le réglage du bureau.
     """
     scheme = QApplication.instance().styleHints().colorScheme()
-    if scheme == Qt.ColorScheme.Light:
-        return "clair"
-    if scheme == Qt.ColorScheme.Dark:
-        return "sombre"
-    return "sombre"
+    return "clair" if scheme == Qt.ColorScheme.Light else "sombre"
 
 
 def resolve_theme(mode):

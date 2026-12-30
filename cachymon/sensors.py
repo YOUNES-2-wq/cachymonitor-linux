@@ -1,8 +1,9 @@
-"""CachyMonitor : module sensors (voir cachymonitor.py)."""
+"""CachyMonitor : lecture du processeur, de la mémoire, de la carte graphique et du réseau."""
 
+import ctypes
+import glob
 import os
 import re
-import glob
 import shutil
 import subprocess
 import time
@@ -12,9 +13,8 @@ from .debug import debug_exc
 from .i18n import tr
 
 
-
 # ----------------------------------------------------------------------------- #
-#  Lecture des capteurs
+#  Processeur et mémoire
 # ----------------------------------------------------------------------------- #
 
 def _find_hwmon(name):
@@ -42,7 +42,7 @@ CPU_TEMP_LABELS = ("tctl", "tdie", "package id 0", "cpu")
 
 
 def find_cpu_temp_file():
-    """Trouve le fichier sysfs de la température CPU, quel que soit le matériel (Linux).
+    """Trouve le fichier sysfs de la température CPU, quel que soit le matériel.
 
     On cherche un pilote connu (AMD, Intel, générique), puis dans ce pilote le
     capteur qui représente le processeur entier plutôt qu'un cœur isolé : son
@@ -66,7 +66,7 @@ def find_cpu_temp_file():
     return None
 
 
-class LinuxCpuReader:
+class CpuReader:
     """Usage CPU (total + par cœur), fréquence et température, via /proc et /sys."""
 
     def __init__(self):
@@ -76,6 +76,7 @@ class LinuxCpuReader:
 
     @staticmethod
     def _read_stat():
+        """Compteurs du noyau : {"cpu" ou "cpuN": (temps inactif, temps total)}."""
         totals = {}
         with open("/proc/stat") as f:
             for line in f:
@@ -132,15 +133,11 @@ class LinuxCpuReader:
             "cpu_cores": [usage[k] for k in cores],
             "cpu_freq": self._freq_mhz(),
             "cpu_temp": self._temp(),
-            "cpu_power": None,
         }
 
 
-def make_cpu_reader():
-    return LinuxCpuReader()
-
-
 def read_ram():
+    """Mémoire utilisée et totale (GiB), et taux d'occupation."""
     info = {}
     with open("/proc/meminfo") as f:
         for line in f:
@@ -238,7 +235,11 @@ def read_ram_name():
     return f"{cap} · {extra}" if extra else cap
 
 
-# Identifiants PCI des constructeurs de cartes graphiques (AMD et Intel ; NVIDIA passe par nvidia-smi).
+# ----------------------------------------------------------------------------- #
+#  Carte graphique
+# ----------------------------------------------------------------------------- #
+
+# Identifiants PCI des constructeurs de cartes graphiques (NVIDIA passe par nvidia-smi).
 PCI_VENDOR_AMD = "0x1002"
 PCI_VENDOR_INTEL = "0x8086"
 
@@ -297,7 +298,7 @@ _smi_missing = None
 
 
 def _nvidia_smi_missing():
-    """Vrai si nvidia-smi est introuvable (Linux). Résolu une seule fois, comme le chemin."""
+    """Vrai si nvidia-smi est introuvable (cherché une seule fois)."""
     global _smi_missing
     if _smi_missing is None:
         _smi_missing = shutil.which("nvidia-smi") is None
@@ -306,11 +307,6 @@ def _nvidia_smi_missing():
 
 _nvml_lib = None   # None = pas encore essayé, False = indisponible
 _nvml_handle = None
-
-
-def _nvml_paths():
-    """Emplacements de la bibliothèque NVML, dans l'ordre d'essai."""
-    return ["libnvidia-ml.so.1"]
 
 
 def _nvml_open():
@@ -322,16 +318,8 @@ def _nvml_open():
     if _nvml_lib is not None:
         return _nvml_lib or None
     _nvml_lib = False
-    import ctypes
-    for path in _nvml_paths():
-        try:
-            lib = ctypes.CDLL(path)
-            break
-        except OSError:
-            continue
-    else:
-        return None
     try:
+        lib = ctypes.CDLL("libnvidia-ml.so.1")
         if lib.nvmlInit_v2() != 0:
             return None
         handle = ctypes.c_void_p()
@@ -343,28 +331,30 @@ def _nvml_open():
     return lib
 
 
+# Structures C remplies par NVML (définies dans nvml.h).
+class _NvmlUtilization(ctypes.Structure):
+    _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+
+
+class _NvmlMemory(ctypes.Structure):
+    _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong),
+                ("used", ctypes.c_ulonglong)]
+
+
+class _NvmlMemoryV2(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint), ("total", ctypes.c_ulonglong),
+                ("reserved", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong),
+                ("used", ctypes.c_ulonglong)]
+
+
 def _gpu_nvidia_nvml():
     """GPU NVIDIA via NVML, mêmes champs que _gpu_nvidia()."""
     lib = _nvml_open()
     if lib is None:
         return None
-    import ctypes
-
-    class Util(ctypes.Structure):
-        _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
-
-    class Mem(ctypes.Structure):
-        _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong),
-                    ("used", ctypes.c_ulonglong)]
-
-    class Mem2(ctypes.Structure):
-        _fields_ = [("version", ctypes.c_uint), ("total", ctypes.c_ulonglong),
-                    ("reserved", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong),
-                    ("used", ctypes.c_ulonglong)]
-
     h = _nvml_handle
     name = ctypes.create_string_buffer(96)
-    util = Util()
+    util = _NvmlUtilization()
     temp, clock, power = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
     if lib.nvmlDeviceGetName(h, name, 96) != 0:
         return None
@@ -372,14 +362,14 @@ def _gpu_nvidia_nvml():
     # La version 2 retire de « used » la mémoire réservée par le pilote, comme
     # nvidia-smi (1604 Mio contre 1777 sur une RTX 3060). Les pilotes trop
     # anciens ne l'ont pas : on retombe alors sur la version 1.
-    mem = Mem2()
-    mem.version = ctypes.sizeof(Mem2) | (2 << 24)
+    mem = _NvmlMemoryV2()
+    mem.version = ctypes.sizeof(_NvmlMemoryV2) | (2 << 24)
     try:
         ok_mem = lib.nvmlDeviceGetMemoryInfo_v2(h, ctypes.byref(mem)) == 0
     except AttributeError:
         ok_mem = False
     if not ok_mem:
-        mem = Mem()
+        mem = _NvmlMemory()
         ok_mem = lib.nvmlDeviceGetMemoryInfo(h, ctypes.byref(mem)) == 0
     ok_temp = lib.nvmlDeviceGetTemperature(h, 0, ctypes.byref(temp)) == 0  # 0 = cœur GPU
     ok_clock = lib.nvmlDeviceGetClockInfo(h, 0, ctypes.byref(clock)) == 0  # 0 = graphique
@@ -479,7 +469,7 @@ def _gpu_intel():
     for dev, vendor in _drm_cards():
         if vendor != PCI_VENDOR_INTEL:
             continue
-        temp = clock = None
+        temp = None
         hw = _hwmon_of(dev)
         if hw:
             t = _num(_read_first(os.path.join(hw, "temp1_input")))
@@ -487,14 +477,13 @@ def _gpu_intel():
         # i915 publie la fréquence dans le dossier de la carte (cardN), pas dans
         # « device » ; les pilotes récents (xe, i915 récent) la rangent sous gt/gt0.
         card = os.path.dirname(dev)
-        f = None
+        clock = None
         for cand in (os.path.join(card, "gt_cur_freq_mhz"),
                      os.path.join(card, "gt", "gt0", "rps_cur_freq_mhz"),
                      os.path.join(dev, "gt_cur_freq_mhz")):
-            f = _num(_read_first(cand))
-            if f is not None:
+            clock = _num(_read_first(cand))
+            if clock is not None:
                 break
-        clock = f
         return {
             "gpu_name": _gpu_name_lspci(dev, "Intel GPU"),
             "gpu_pct": 0.0,          # indisponible sans root
@@ -510,9 +499,9 @@ def _gpu_intel():
 def read_gpu():
     """Lit le GPU, quel que soit le constructeur.
 
-    On essaie NVIDIA (nvidia-smi), puis AMD et Intel (/sys). Le premier lecteur qui renvoie quelque chose
-    gagne ; si aucun ne répond, l'interface affiche « GPU indisponible » au lieu
-    de planter.
+    On essaie NVIDIA (nvidia-smi), puis AMD et Intel (/sys) : le premier lecteur qui
+    renvoie quelque chose gagne. Si aucun ne répond, l'interface affiche « GPU
+    indisponible » au lieu de planter.
     """
     for reader in (_gpu_nvidia, _gpu_amd, _gpu_intel):
         try:
@@ -531,6 +520,10 @@ def _gpu_none():
         "vram_used": 0.0, "vram_total": 0.0, "gpu_clock": None, "gpu_power": None,
     }
 
+
+# ----------------------------------------------------------------------------- #
+#  Réseau
+# ----------------------------------------------------------------------------- #
 
 class NetReader:
     """Débit réseau total (réception / envoi, octets/s) des cartes physiques.

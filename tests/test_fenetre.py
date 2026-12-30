@@ -4,7 +4,6 @@ import os
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("CACHYMONITOR_NO_ELEVATE", "1")
 
 
 @pytest.fixture(scope="module")
@@ -80,3 +79,15 @@ def test_cocher_une_carte_la_montre(fenetre):
         for on in (False, True):
             win.card_boxes[key].setChecked(on)
             assert panel.isHidden() is not on, key
+
+
+def test_curseur_d_intensite_redessine_toutes_les_cartes(fenetre, monkeypatch):
+    # Défaut corrigé en 1.7.2 : les cartes Disques, Réseau et Cœurs CPU étaient oubliées.
+    _cm, win = fenetre
+    assert set(win.cards) == set(win.card_boxes)
+    redessinees = []
+    for key, card in win.cards.items():
+        monkeypatch.setattr(card, "update", lambda key=key: redessinees.append(key))
+    win._on_intensity(50)
+    win._restyle_timer.stop()
+    assert set(redessinees) == set(win.cards)

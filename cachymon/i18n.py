@@ -1,6 +1,7 @@
-"""CachyMonitor : module i18n (voir cachymonitor.py)."""
+"""CachyMonitor : textes de l'interface et leurs traductions."""
 
 import os
+
 from PySide6.QtCore import QLocale
 
 

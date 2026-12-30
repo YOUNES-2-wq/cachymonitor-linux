@@ -9,6 +9,7 @@ erreur avalee est ecrite, une seule fois, dans un fichier a joindre a une issue.
 Sans l'option, ce module ne fait strictement rien.
 """
 
+import functools
 import os
 import sys
 import threading
@@ -29,14 +30,10 @@ def log_path():
     return os.path.join(base, "cachymonitor", "debug.log")
 
 
-_log_path_cell = []
-
-
+@functools.cache
 def _log_path_once():
     """log_path() calculé une seule fois : il ne change pas pendant la vie du process."""
-    if not _log_path_cell:
-        _log_path_cell.append(log_path())
-    return _log_path_cell[0]
+    return log_path()
 
 
 def enabled():

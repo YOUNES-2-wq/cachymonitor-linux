@@ -1,7 +1,6 @@
-"""CachyMonitor : module config (voir cachymonitor.py)."""
+"""CachyMonitor : constantes et petites fonctions partagées par tous les modules."""
 
 import os
-
 
 
 # Dossier qui contient cachymonitor.py (et les icônes) : un cran au-dessus de ce paquet.
@@ -35,10 +34,6 @@ FPS_LOG_DIRS = [
 ]
 FPS_STALE_SECONDS = 5  # au-delà, on considère qu'aucun jeu ne tourne
 
-def asset_dir():
-    """Dossier des ressources (icônes) : celui de cachymonitor.py."""
-    return APP_ROOT
-
 
 def _num(x):
     """Conversion en float d'une valeur venue de l'extérieur, ou None."""
@@ -49,8 +44,8 @@ def _num(x):
 
 
 def app_settings():
-    """Réglages mémorisés de l'appli . Un seul endroit
-    pour le couple organisation/appli : le changer ici le change partout."""
+    """Réglages mémorisés de l'appli. Un seul endroit pour le couple
+    organisation/appli : le changer ici le change partout."""
     from PySide6.QtCore import QSettings   # import local : config reste sans Qt
     return QSettings("CachyMonitor", "CachyMonitor")
 

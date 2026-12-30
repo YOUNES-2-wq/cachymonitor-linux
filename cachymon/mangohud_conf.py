@@ -1,15 +1,13 @@
-"""CachyMonitor : module mangohud_conf (voir cachymonitor.py)."""
+"""CachyMonitor : lecture et réglage du fichier MangoHud.conf.
+
+Les FPS viennent des logs de MangoHud, qu'il n'écrit pas par défaut.
+"""
 
 import os
 
 from .config import LOG_INTERVAL_MS
 from .i18n import tr
 
-
-
-# ----------------------------------------------------------------------------- #
-#  Config MangoHud (Linux) : le FPS vient de ses logs, qu'il n'écrit pas par défaut
-# ----------------------------------------------------------------------------- #
 
 MANGOHUD_LOG_DIR = os.path.expanduser("~/.local/share/MangoHud/logs")
 MANGOHUD_MIN_DURATION_S = 3600   # en dessous, le log s'arrête en pleine partie
@@ -46,8 +44,31 @@ def _backup_once(path, lines):
     modifications suivantes ne doivent pas écraser l'original."""
     bak = path + ".cachymonitor.bak"
     if not os.path.exists(bak):
-        with open(bak, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
+        _write_lines(bak, lines)
+
+
+def _write_lines(path, lines):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def _lines_to_edit(path):
+    """Lignes de la config, sauvegardée au passage ; [] si elle n'existe pas encore."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        return []
+    _backup_once(path, lines)
+    return lines
+
+
+def _without_keys(lines, keys):
+    """Les lignes, sauf celles qui règlent une des clés (les commentaires restent)."""
+    return [line for line in lines
+            if line.lstrip().startswith("#") or "=" not in line
+            or line.split("=", 1)[0].strip() not in keys]
 
 
 def enable_mangohud_logging():
@@ -57,14 +78,7 @@ def enable_mangohud_logging():
     nécessaires et garde le reste tel quel. Lève OSError en cas d'échec.
     """
     path = mangohud_conf_path()
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-        _backup_once(path, lines)
-    except FileNotFoundError:
-        lines = []
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-
+    lines = _lines_to_edit(path)
     current = _conf_values(lines)
     wanted = {"autostart_log": "1"}
     duration = current.get("log_duration", "")
@@ -76,16 +90,7 @@ def enable_mangohud_logging():
         wanted["output_folder"] = MANGOHUD_LOG_DIR
         os.makedirs(MANGOHUD_LOG_DIR, exist_ok=True)
 
-    out = []
-    for line in lines:
-        key = line.split("=", 1)[0].strip()
-        if "=" in line and not line.lstrip().startswith("#") and key in wanted:
-            continue          # remplacée plus bas, une seule fois
-        out.append(line)
-    out += [f"{k}={v}" for k, v in wanted.items()]
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-    return path
+    _write_lines(path, _without_keys(lines, wanted) + [f"{k}={v}" for k, v in wanted.items()])
 
 
 def mangohud_hud_hidden():
@@ -102,19 +107,10 @@ def set_mangohud_hud_hidden(hidden):
     """Cache/affiche le HUD via alpha, sans arrêter les mesures ni les logs
     (contrairement à no_display). MangoHud relit le fichier à chaud."""
     path = mangohud_conf_path()
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-        _backup_once(path, lines)
-    except FileNotFoundError:
-        lines = []
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-    out = [l for l in lines if l.lstrip().startswith("#") or "=" not in l
-           or l.split("=", 1)[0].strip() != "alpha"]
+    lines = _without_keys(_lines_to_edit(path), ("alpha",))
     if hidden:
-        out.append("alpha=0.0")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
+        lines.append("alpha=0.0")
+    _write_lines(path, lines)
 
 
 def no_game_text():
